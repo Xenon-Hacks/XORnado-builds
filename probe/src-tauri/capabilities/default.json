@@ -1,0 +1,1 @@
+{ "identifier": "default", "description": "the one window", "windows": ["main"], "permissions": ["core:default", "core:webview:allow-set-webview-zoom"] }

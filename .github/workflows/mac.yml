@@ -1,0 +1,48 @@
+name: mac
+on: { push: { branches: [main] }, workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, target: aarch64-apple-darwin, name: AppleSilicon }
+          - { os: macos-15-intel, target: x86_64-apple-darwin, name: Intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      APPLE_SIGNING_IDENTITY: "-"
+      MACOSX_DEPLOYMENT_TARGET: "13.3"
+    steps:
+      - uses: actions/checkout@v7
+      - name: tools
+        run: |
+          sw_vers; rustc -V; system_profiler SPAudioDataType | head -30 || true
+          curl -fsSL -o t.zip https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.1/cargo-tauri-${{ matrix.target }}.zip
+          mkdir -p "$HOME/.cargo/bin"; unzip -o -q t.zip -d "$HOME/.cargo/bin"; chmod +x "$HOME/.cargo/bin/cargo-tauri"; cargo tauri -V
+          echo "RUSTFLAGS=--remap-path-prefix=$HOME/.cargo/registry/src=crates --remap-path-prefix=$PWD=src" >> "$GITHUB_ENV"
+      - name: the app
+        run: |
+          cd app/src-tauri && cargo tauri build --config ports.json --bundles app,dmg -- --locked
+          B=target/release/bundle; ls -la $B/macos $B/dmg; codesign -dv --verbose=2 $B/macos/XORnado.app 2>&1; codesign --verify --deep --strict $B/macos/XORnado.app && echo signature-ok
+          spctl -a -vv $B/macos/XORnado.app 2>&1 || true
+          lipo -archs $B/macos/XORnado.app/Contents/MacOS/*; otool -l $B/macos/XORnado.app/Contents/MacOS/* | grep -A3 LC_BUILD_VERSION; cat $B/macos/XORnado.app/Contents/Info.plist
+          mkdir -p "$GITHUB_WORKSPACE/out"; cp $B/dmg/*.dmg "$GITHUB_WORKSPACE/out/XORnado-macOS-${{ matrix.name }}.dmg"; shasum -a 256 "$GITHUB_WORKSPACE"/out/*.dmg
+      - name: the app opens and stays open
+        run: |
+          mkdir m; hdiutil attach out/*.dmg -mountpoint m -nobrowse -quiet; ls -la m; cp -R m/XORnado.app /tmp/; hdiutil detach m -quiet
+          open /tmp/XORnado.app; sleep 12; pgrep -lf XORnado.app/Contents/MacOS && echo running; screencapture -x out/app.png || true; pkill -f XORnado.app/Contents/MacOS || true
+      - name: the self-test
+        if: always()
+        run: |
+          export CARGO_TARGET_DIR="$PWD/app/src-tauri/target"
+          cd probe/src-tauri && cargo tauri build --config ports.json --bundles app -- --locked
+          X=$(ls "$CARGO_TARGET_DIR"/release/bundle/macos/*.app/Contents/MacOS/*); O="$GITHUB_WORKSPACE/out"
+          perl -e 'alarm 200; exec @ARGV' "$X" > "$O/run1.txt" 2> "$O/err1.txt" & P=$!
+          for i in $(seq 1 100); do sleep 1; if grep -q 'look ids' "$O/run1.txt"; then sleep 1; screencapture -x "$O/ids.png"; break; elif grep -q 'look target' "$O/run1.txt" && [ ! -f "$O/target.png" ]; then screencapture -x "$O/target.png"; elif [ $i = 14 ]; then screencapture -x "$O/timer.png"; fi; done
+          wait $P || true; PROBE_ENV=second perl -e 'alarm 40; exec @ARGV' "$X" > "$O/run2.txt" 2> "$O/err2.txt" || true
+          echo "== run 1"; cat "$O/run1.txt"; echo "== run 2"; cat "$O/run2.txt"; echo "== messages"; sort "$O/err1.txt" | uniq -c | sort -rn | head -15
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: "${{ matrix.name }}", path: out, retention-days: 14 }
