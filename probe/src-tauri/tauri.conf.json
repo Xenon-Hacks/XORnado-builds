@@ -1,11 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "XORnado",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "identifier": "app.xornado",
   "build": { "frontendDist": "../dist" },
   "app": {
-    "windows": [ { "label": "main", "title": "XORnado", "width": 600, "height": 940, "minWidth": 380, "minHeight": 560, "zoomHotkeysEnabled": true } ],
+    "windows": [ { "label": "main", "title": "XORnado", "width": 600, "height": 940, "minWidth": 380, "minHeight": 560, "zoomHotkeysEnabled": true, "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,AutofillAiWalletPrivatePasses --autoplay-policy=no-user-gesture-required" } ],
     "security": { "csp": null }
   },
   "bundle": { "active": false, "icon": ["icons/icon.ico", "icons/icon.png"] }
